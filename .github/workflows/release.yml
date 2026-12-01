@@ -1,0 +1,160 @@
+# Draft macOS release workflow for SaveNest.
+#
+# Safe by default: the `plan` mode is completely read-only and needs NO
+# secrets — it just prints what a release would build and publish. Real
+# signing/publishing modes require the secrets listed below.
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   MACOS_CERT_P12        base64 of the "Developer ID Application" .p12
+#   MACOS_CERT_PASSWORD   password used when exporting that .p12
+#   KEYCHAIN_PASSWORD     any random string; recreated fresh each run
+#   SIGNING_IDENTITY      cert Common Name, e.g.
+#                         "Developer ID Application: Dmytro Omelian (TEAMID)"
+#   NOTARY_PROFILE        any profile name, e.g. "savenest-notary"
+#   APPLE_ID              Apple ID for notarization
+#   APPLE_TEAM_ID         Apple Developer team id
+#   APPLE_APP_PASSWORD    app-specific password for notarization
+#
+# Modes:
+#   plan     read-only, no secrets, never touches Apple or GitHub releases
+#   build    signed + notarized build only (no publish)
+#   draft    signed build + upload assets to a GitHub *draft* release
+#   publish  signed build + draft + promote to public release + verify
+
+name: Release (macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan | build | draft | publish"
+        type: choice
+        options: [plan, build, draft, publish]
+        default: plan
+      version:
+        description: "Version to release (blank = package.json)"
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ---------------------------------------------------------------- plan
+      - name: Read-only release plan (no credentials)
+        if: ${{ inputs.mode == 'plan' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release:electron -- --plan
+
+      # ------------------------------------------------------- signing setup
+      - name: Import signing certificate
+        if: ${{ inputs.mode != 'plan' }}
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/cert.p12"
+
+      - name: Create notary keychain profile
+        if: ${{ inputs.mode != 'plan' }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
+        run: |
+          xcrun notarytool store-credentials "$NOTARY_PROFILE" \
+            --apple-id "$APPLE_ID" \
+            --team-id "$APPLE_TEAM_ID" \
+            --password "$APPLE_APP_PASSWORD"
+
+      - name: Build, sign, notarize
+        if: ${{ inputs.mode != 'plan' }}
+        env:
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+          NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
+        run: npm run release:electron
+
+      - name: Publication plan (read-only)
+        if: ${{ inputs.mode == 'build' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+        run: npm run release:publish -- --plan
+
+      # ------------------------------------------------------------- publish
+      - name: Upload draft release assets
+        if: ${{ inputs.mode == 'draft' || inputs.mode == 'publish' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTARY_PROFILE: ${{ secrets.NOTARY_PROFILE }}
+          SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
+        run: |
+          NOTES="docs/releases/${{ steps.ver.outputs.version }}.md"
+          if [ -f "$NOTES" ]; then
+            npm run release:publish -- --draft --notes-file "$NOTES"
+          else
+            npm run release:publish -- --draft
+          fi
+
+      - name: Promote to public release
+        if: ${{ inputs.mode == 'publish' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm run release:publish -- --publish
+          npm run release:publish -- --verify
+
+      - name: Upload build artifacts
+        if: ${{ inputs.mode != 'plan' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: savenest-release-${{ steps.ver.outputs.version }}
+          path: build/releases/electron/**
+          if-no-files-found: warn
+
+      - name: Clean up keychain
+        if: always() && inputs.mode != 'plan'
+        run: security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
