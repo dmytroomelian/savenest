@@ -21,6 +21,7 @@ enum AutomationSelfChecks {
     static func run() async throws {
         try AutomationLiveBrowserChecks.checkProcessIdentity()
         guard AppLaunch.isPreview else { throw Failed(errorDescription: "MCP checks require --ui-preview.") }
+        try await HostedMCPSelfChecks.run()
         try await AutomationClientInstallerChecks.run()
         try await checkConnectionSetup()
         let directory = URL(fileURLWithPath: "/tmp/snmcp-" + UUID().uuidString.prefix(12), isDirectory: true)
