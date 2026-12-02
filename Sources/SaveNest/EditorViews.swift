@@ -250,6 +250,7 @@ struct SettingsView: View {
         switch selectedTab {
         case .ai:
             AutomationSettingsView(controller: model.aiConnections, account: model.account)
+            HostedMCPSettingsView(account: model.account) { model.showAccount?() }
         case .general:
             LaunchAtLoginSettingsView(controller: model.launchAtLogin)
             appearancePicker

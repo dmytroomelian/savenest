@@ -37,3 +37,12 @@ Verified lessons, plus evidence-backed candidates whose cause is uncertain; `ver
 - **Action/owner:** use non-synced temp space or `RELEASE_WORK_DIR`; validate the final archive. Release owner.
 - **Verification:** documented constraint only; no signing outcome verified here.
 - **Invalidate if:** packaging stops using file-provider-sensitive staging.
+
+## ui.hosted-mcp-settings — manage remote connections inside the Mac app
+- **2026-12-02 · verified**
+- **Scope:** hosted MCP connection setup and key management.
+- **Evidence:** user corrected web-only setup; `Sources/SaveNest/HostedMCPSettingsView.swift` now owns the Remote agents card inside `EditorViews.swift` AI connections tab. Native preview displayed the signed-out setup. `npm run test:mcp` passed consent, revocation, response validation, and session-race checks.
+- **Cause:** hosting the remote endpoint was incorrectly coupled to hosting its setup UI on the website.
+- **Action/owner:** Mac Settings owns opt-in, endpoint/key copying, and revocation; website provides directions. The remote service remains hosted. UI owner.
+- **Verification:** Swift build and native preview passed; signed release validation is recorded separately.
+- **Invalidate if:** user explicitly requests web management as a supported surface.

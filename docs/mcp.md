@@ -4,6 +4,16 @@
 
 Savenest’s MCP connection lets Codex, Claude Desktop, and Claude Code work with saved links and quick notes on your Mac. The AI can find research, organize links, save open tabs, and close selected tabs when permitted. The AI client provides the model and scheduling; Savenest provides the local actions.
 
+## Remote agents (0.15.3)
+
+Manage hosted access in the **Mac app → Settings → AI connections → Remote agents**. Sign in through **Account & Pro**. With active Pro, name the connection, explicitly allow cloud AI access, and choose **Create read-only key**. Copy the endpoint and the one-time key into a client supporting Streamable HTTP and an `Authorization: Bearer` header. The copied secret clears after one minute unless you copy something else. It is not saved in preferences or exposed to the Electron renderer.
+
+Keys expire after 90 days. Revoke a single connection or choose **Disable cloud AI access** to revoke all remote keys. Existing local AI connections are independent. Remote access starts off and cannot be enabled by merely opening Settings.
+
+The hosted service can search and retrieve saved links and quick notes from the account’s most recently synced Mac library while the Mac is offline. It cannot change the library or access live tabs, browser history, article bodies, or Obsidian files. Different Macs’ libraries are not merged. Returned content can reach the agent’s AI provider; revocation cannot recall it. OAuth-only clients are not supported.
+
+The website describes the feature; connection and key management belong in the Mac app. The hosted endpoint remains online for remote clients.
+
 ## Requirements
 
 - macOS 14 or later and a Pro-enabled Savenest build containing the `savenest-mcp` adapter.

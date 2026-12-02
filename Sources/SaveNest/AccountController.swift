@@ -89,7 +89,7 @@ final class AccountController: NSObject, ObservableObject {
 
     /// Native credentials never leave this controller or cross the Electron bridge.
     func cloudRequest<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil, ifMatch: String? = nil) async throws -> T {
-        guard path == "api/cloud/status" || path == "api/cloud/snapshots" || path == "api/cloud/library"
+        guard path == "api/mcp/connections" || path == "api/cloud/status" || path == "api/cloud/snapshots" || path == "api/cloud/library"
                 || (path.hasPrefix("api/cloud/snapshots/") && UUID(uuidString: String(path.dropFirst("api/cloud/snapshots/".count))) != nil),
               let token = accessToken, let user = account?.user.id else { throw AccountFailure.signIn }
         let generation = sessionGeneration
@@ -113,7 +113,7 @@ final class AccountController: NSObject, ObservableObject {
         guard (200..<300).contains(response.statusCode) else {
             let reason = (try? JSONDecoder().decode(ErrorResponse.self, from: data))?.error
             throw AccountFailure.service(reason.flatMap { $0.count <= 400 ? $0 : nil }
-                ?? "Backup is unavailable right now. Your local library is unchanged.")
+                ?? (path == "api/mcp/connections" ? "Remote connections are unavailable right now. Try again shortly." : "Backup is unavailable right now. Your local library is unchanged."))
         }
         do { return try CloudLibraryJSON.decoder().decode(T.self, from: data) }
         catch { throw AccountFailure.invalidResponse }
